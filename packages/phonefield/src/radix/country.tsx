@@ -1,7 +1,10 @@
+"use client";
+
 import { Popover, Slot } from "radix-ui";
 import React from "react";
 import { useIsomorphicLayoutEffect, withRef } from "../core/compat.js";
 import {
+	type PhoneFieldCountryGroup,
 	PhoneFieldCountryLabelsContext,
 	usePhoneFieldCountryContext,
 } from "../core/context.js";
@@ -13,21 +16,16 @@ import {
 	getCountryTriggerLabel,
 	getCountryValueText,
 	hasExplicitLabel,
-	matchesCountry,
+	useCountryGroups,
 	useCountryLabels,
-	useCountryMatcher,
+	useCountrySearch,
 } from "../core/country.js";
 import { mergeRefs } from "../core/merge-refs.js";
 import type { PhoneFieldCountry } from "../types.js";
-import type { PhoneField } from "./component.js";
+import type * as PhoneField from "./types.js";
 
 /** How long typed characters on the closed trigger build one typeahead query. */
 const TYPEAHEAD_RESET_MS = 750;
-
-type VisibleGroup = {
-	id: "preferred" | "all";
-	items: readonly PhoneFieldCountry[];
-};
 
 /**
  * Highlighted country, kept outside React state so moving the highlight
@@ -68,7 +66,7 @@ function getServerIsHighlighted() {
 type RadixCountryStateContextValue = {
 	open: boolean;
 	query: string;
-	visibleGroups: readonly VisibleGroup[];
+	visibleGroups: readonly PhoneFieldCountryGroup[];
 	isEmpty: boolean;
 	disabled: boolean;
 	readOnly: boolean;
@@ -166,12 +164,11 @@ function CountryComponent({
 	disabled: disabledProp,
 	readOnly: readOnlyProp,
 	focusInputOnSelect = true,
+	filter,
 	...props
 }: PhoneField.CountryProps) {
 	const {
 		selectedCountry,
-		availableCountries,
-		groups,
 		disabled: fieldDisabled,
 		readOnly: fieldReadOnly,
 		setCountry,
@@ -204,21 +201,8 @@ function CountryComponent({
 		[disabled],
 	);
 
-	const matcher = useCountryMatcher();
-	const visibleGroups = React.useMemo<readonly VisibleGroup[]>(() => {
-		const source: readonly VisibleGroup[] = groups ?? [
-			{ id: "all", items: availableCountries },
-		];
-		if (!query.trim()) return source;
-		return source
-			.map((group) => ({
-				id: group.id,
-				items: group.items.filter((country) =>
-					matchesCountry(matcher, country, query),
-				),
-			}))
-			.filter((group) => group.items.length > 0);
-	}, [availableCountries, groups, matcher, query]);
+	const allGroups = useCountryGroups();
+	const visibleGroups = useCountrySearch(query, filter) ?? allGroups;
 	const isEmpty = visibleGroups.every((group) => group.items.length === 0);
 
 	const listId = React.useId();
@@ -283,6 +267,8 @@ function CountryComponent({
  * a complete, unstyled picker; compose the `Country*` parts to customize it.
  */
 export const Country = React.memo(CountryComponent);
+/** Country descriptor: iso2, name, dialCode, flag. */
+export type Country = PhoneField.Country;
 
 /**
  * Button that opens the picker. Defaults to the selected flag, dial code, and

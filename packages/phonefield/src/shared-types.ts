@@ -8,6 +8,7 @@ import type {
 	PhoneFieldInputValue,
 	PhoneFieldLang,
 	PhoneFieldParseOptions,
+	PhoneFieldRejectDetails,
 	PhoneFieldState,
 	PhoneFieldValue,
 } from "./types.js";
@@ -36,4 +37,6 @@ export namespace PhoneField {
 	export type ChangeReason = PhoneFieldChangeReason;
 	/** Second argument of `onValueChange`. */
 	export type ChangeDetails = PhoneFieldChangeDetails;
+	/** Argument of `onReject`. */
+	export type RejectDetails = PhoneFieldRejectDetails;
 }

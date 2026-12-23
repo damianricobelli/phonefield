@@ -1,3 +1,5 @@
+"use client";
+
 import { Label as LabelPrimitive, Slot } from "radix-ui";
 import { withRef } from "../core/compat.js";
 import { usePhoneFieldStateContext } from "../core/context.js";
@@ -7,7 +9,7 @@ import {
 	useDescriptionId,
 	useErrorId,
 } from "../core/field.js";
-import type { PhoneField } from "./component.js";
+import type * as PhoneField from "./types.js";
 
 /**
  * Visual shell for the country trigger and input. Mirrors Root's state as

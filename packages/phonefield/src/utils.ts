@@ -1,13 +1,17 @@
-import { PhoneNumber as CorePhoneNumber } from "libphonenumber-js/core/es6";
 import {
 	AsYouType,
+	PhoneNumber as CorePhoneNumber,
 	type CountryCode,
 	getCountries,
 	getCountryCallingCode,
+	isSupportedCountry,
 	parsePhoneNumberFromString,
 	validatePhoneNumberLength,
-} from "libphonenumber-js/min/es6";
-import minMetadata from "libphonenumber-js/min/metadata";
+} from "libphonenumber-js/core/es6";
+// Phone metadata is only imported through this specifier, and every libphonenumber
+// call receives it explicitly, so an app can alias this one module to a smaller,
+// generated metadata file (see "Bundle size" in the README).
+import metadata from "libphonenumber-js/min/metadata";
 import type {
 	PhoneFieldCountry,
 	PhoneFieldCountryCode,
@@ -43,15 +47,20 @@ function createRegionCollator(locale: string) {
 	}
 }
 
-const fallbackRegionNames = createRegionNames("en");
-const allCountries = getCountries();
 const MAX_CACHED_LOCALES = 16;
 
+/** Runtime-immutable map view. The entries are computed on first access. */
 class ReadonlyMapView<K, V> implements ReadonlyMap<K, V> {
-	readonly #map: Map<K, V>;
+	readonly #load: () => ReadonlyMap<K, V>;
+	#loaded: ReadonlyMap<K, V> | undefined;
 
-	constructor(map: Map<K, V>) {
-		this.#map = map;
+	constructor(load: () => ReadonlyMap<K, V>) {
+		this.#load = load;
+	}
+
+	get #map() {
+		this.#loaded ??= this.#load();
+		return this.#loaded;
 	}
 
 	get size() {
@@ -92,8 +101,27 @@ class ReadonlyMapView<K, V> implements ReadonlyMap<K, V> {
 	}
 }
 
-function countryName(iso2: CountryCode, regionNames: Intl.DisplayNames | null) {
-	return regionNames?.of(iso2) ?? fallbackRegionNames?.of(iso2) ?? iso2;
+function toDialCode(iso2: CountryCode) {
+	return `+${getCountryCallingCode(iso2, metadata)}`;
+}
+
+/** Whether the metadata includes this ISO2 code. Does not build country names. */
+function isCountryCode(iso2: string): iso2 is CountryCode {
+	return isSupportedCountry(iso2 as CountryCode, metadata);
+}
+
+/** Whether other countries that share this calling code defer to this one. */
+export function isMainCountry(country: PhoneFieldCountry) {
+	return getMainCountry(country.dialCode.slice(1)) === country.iso2;
+}
+
+/** The metadata lists the main country of a shared calling code first. */
+function getMainCountry(callingCode: string): CountryCode | undefined {
+	const codes = metadata.country_calling_codes as Record<
+		string,
+		CountryCode[] | undefined
+	>;
+	return codes[callingCode]?.[0];
 }
 
 function countryFlag(iso2: CountryCode) {
@@ -118,14 +146,14 @@ export function normalizeLang(lang?: PhoneFieldLang): string {
 }
 
 function buildCountriesMap(lang: string) {
-	const regionNames = createRegionNames(lang);
+	const regionNames = createRegionNames(lang) ?? createRegionNames("en");
 	const collator = createRegionCollator(lang);
-	const countries = allCountries
+	const countries = getCountries(metadata)
 		.map((iso2) =>
 			Object.freeze({
 				iso2,
-				name: countryName(iso2, regionNames),
-				dialCode: `+${getCountryCallingCode(iso2)}`,
+				name: regionNames?.of(iso2) ?? iso2,
+				dialCode: toDialCode(iso2),
 				flag: countryFlag(iso2),
 			}),
 		)
@@ -135,8 +163,11 @@ function buildCountriesMap(lang: string) {
 				: a.name.localeCompare(b.name, lang),
 		);
 
+	const countriesMap = new Map(
+		countries.map((country) => [country.iso2, country]),
+	);
 	return new ReadonlyMapView<CountryCode, PhoneFieldCountry>(
-		new Map(countries.map((country) => [country.iso2, country])),
+		() => countriesMap,
 	);
 }
 
@@ -170,8 +201,14 @@ export function getCountriesMap(lang?: PhoneFieldLang) {
 type RegionPhoneNumberConstructor = new (
 	country: CountryCode,
 	nationalNumber: string,
-	metadata: typeof minMetadata,
-) => { isValid(): boolean };
+	phoneMetadata: typeof metadata,
+) => { isValid(): boolean; formatNational(): string };
+
+function createRegionNumber(country: CountryCode, nationalNumber: string) {
+	const RegionPhoneNumber =
+		CorePhoneNumber as unknown as RegionPhoneNumberConstructor;
+	return new RegionPhoneNumber(country, nationalNumber, metadata);
+}
 
 /**
  * Whether a national significant number is valid for this exact region.
@@ -185,13 +222,7 @@ export function isValidForCountry(
 ) {
 	if (!nationalNumber) return false;
 	try {
-		const RegionPhoneNumber =
-			CorePhoneNumber as unknown as RegionPhoneNumberConstructor;
-		return new RegionPhoneNumber(
-			country,
-			nationalNumber,
-			minMetadata,
-		).isValid();
+		return createRegionNumber(country, nationalNumber).isValid();
 	} catch {
 		return false;
 	}
@@ -205,16 +236,54 @@ export function getDefaultCountriesMap() {
 	return getCountriesMap("en");
 }
 
-/** Strips all non-digit characters from a string. */
+/** The "en" countries map, built the first time it is read. */
+export function createLazyCountriesMap(): PhoneFieldCountryMap {
+	return new ReadonlyMapView(getDefaultCountriesMap);
+}
+
+/**
+ * Converts the digits people type in Arabic, Persian, Urdu, and full-width
+ * layouts to ASCII. Every character maps to one character, so indexes into the
+ * original text stay valid.
+ */
+export function toAsciiDigits(value: string) {
+	return value
+		.replace(/[\u0660-\u0669\u06F0-\u06F9\uFF10-\uFF19]/g, (digit) =>
+			// Each of these blocks starts at a multiple of 16.
+			String(digit.charCodeAt(0) & 0xf),
+		)
+		.replace(/\uFF0B/g, "+");
+}
+
+/** Keeps only digits, converted to ASCII. */
 export function onlyDigits(value: string) {
-	return value.replace(/\D+/g, "");
+	return toAsciiDigits(value).replace(/\D+/g, "");
+}
+
+function parseNumber(value: string, options: PhoneFieldParseOptions) {
+	return parsePhoneNumberFromString(value, options, metadata);
+}
+
+/**
+ * Splits a trailing extension ("x123", "ext. 123", ";ext=123") from a phone
+ * number. Returns the text unchanged when there is none.
+ */
+export function splitExtension(text: string, defaultCountry: CountryCode) {
+	const ascii = toAsciiDigits(text);
+	const extension = parseNumber(ascii.trim(), {
+		defaultCountry,
+		extract: false,
+	})?.ext;
+	if (!extension) return { number: text, extension: undefined };
+	const number = ascii.replace(new RegExp(`\\D+${extension}\\D*$`), "");
+	return { number, extension };
 }
 
 /** Parses a strict international input while preserving ordinary national input behavior. */
 export function parseInternationalInput(value: string) {
-	const trimmedValue = value.trim();
+	const trimmedValue = toAsciiDigits(value).trim();
 	return trimmedValue.startsWith("+")
-		? parsePhoneNumberFromString(trimmedValue, { extract: false })
+		? parseNumber(trimmedValue, { extract: false })
 		: undefined;
 }
 
@@ -297,13 +366,14 @@ export function toCountryGroups(
  * number in the given country can have.
  */
 export function isTooLong(country: PhoneFieldCountry, rawNumber: string) {
-	const trimmed = rawNumber.trim();
+	const trimmed = toAsciiDigits(rawNumber).trim();
 	const digits = onlyDigits(trimmed);
 	if (!digits) return false;
 	try {
 		return trimmed.startsWith("+")
-			? validatePhoneNumberLength(`+${digits}`) === "TOO_LONG"
-			: validatePhoneNumberLength(digits, country.iso2) === "TOO_LONG";
+			? validatePhoneNumberLength(`+${digits}`, metadata) === "TOO_LONG"
+			: validatePhoneNumberLength(digits, country.iso2, metadata) ===
+					"TOO_LONG";
 	} catch {
 		return false;
 	}
@@ -341,13 +411,13 @@ export function resolveCountry(
  * When formatOnType is true, national number is formatted as-you-type.
  */
 export function buildValue(
-	country: PhoneFieldCountry,
+	country: Pick<PhoneFieldCountry, "iso2" | "dialCode">,
 	rawNumber: string,
 	formatOnType: boolean,
 ): PhoneFieldValue {
 	const internationalNumber = parseInternationalInput(rawNumber);
 	if (
-		rawNumber.trimStart().startsWith("+") &&
+		toAsciiDigits(rawNumber).trimStart().startsWith("+") &&
 		internationalNumber?.country !== country.iso2
 	) {
 		return {
@@ -365,7 +435,7 @@ export function buildValue(
 				: internationalNumber.nationalNumber
 			: rawNumber;
 	const nationalDigits = onlyDigits(normalizedNumber);
-	const formatter = new AsYouType(country.iso2);
+	const formatter = new AsYouType(country.iso2, metadata);
 	const formattedNumber = nationalDigits ? formatter.input(nationalDigits) : "";
 	const nationalNumber = formatOnType ? formattedNumber : normalizedNumber;
 	const countryDialCode = country.dialCode;
@@ -383,6 +453,48 @@ export function buildValue(
 	};
 }
 
+/** `buildValue` for an ISO2 code. @throws If the metadata does not include it. */
+export function buildValueForCode(
+	iso2: CountryCode,
+	rawNumber: string,
+	formatOnType: boolean,
+) {
+	return buildValue(
+		{ iso2, dialCode: toDialCode(iso2) },
+		rawNumber,
+		formatOnType,
+	);
+}
+
+/**
+ * Builds a value from a stored `+` international number. An incomplete number
+ * keeps its digits under the main country of its calling code. Returns
+ * `undefined` when the text is not an international number of a known country.
+ */
+export function valueFromE164(
+	e164: string | null | undefined,
+	preferredCountry?: CountryCode,
+): PhoneFieldValue | undefined {
+	const parsed = e164 ? parseInternationalInput(e164) : undefined;
+	if (!parsed) return undefined;
+	const { countryCallingCode, nationalNumber } = parsed;
+	const isPreferred =
+		preferredCountry !== undefined &&
+		isCountryCode(preferredCountry) &&
+		getCountryCallingCode(preferredCountry, metadata) === countryCallingCode &&
+		(parsed.country === undefined ||
+			isValidForCountry(preferredCountry, nationalNumber));
+	const country = isPreferred
+		? preferredCountry
+		: (parsed.country ?? getMainCountry(countryCallingCode));
+	if (!country || !isCountryCode(country)) return undefined;
+	return buildValueForCode(
+		country,
+		createRegionNumber(country, nationalNumber).formatNational(),
+		true,
+	);
+}
+
 /** Default search text for a country (name, iso2, dialCode) used by the combobox. */
 export function defaultCountrySearchText(country: PhoneFieldCountry) {
 	return `${country.name} ${country.iso2} ${country.dialCode}`;
@@ -398,19 +510,18 @@ export function parsePhoneField(
 	options?: PhoneFieldParseOptions,
 ) {
 	if (typeof value === "string") {
-		return parsePhoneNumberFromString(value, {
+		return parseNumber(value, {
 			defaultCountry: options?.defaultCountry,
 			extract: options?.extract ?? false,
 		});
 	}
 
-	const country = getDefaultCountriesMap().get(value.countryIso2);
-	if (!country) {
+	if (!isCountryCode(value.countryIso2)) {
 		return undefined;
 	}
 
-	return parsePhoneNumberFromString(onlyDigits(value.nationalNumber), {
-		defaultCountry: country.iso2,
+	return parseNumber(onlyDigits(value.nationalNumber), {
+		defaultCountry: value.countryIso2,
 		extract: false,
 	});
 }
@@ -428,7 +539,8 @@ export function isValidPhoneField(
 	if (parsed?.isValid() !== true) return false;
 	if (typeof value === "string") return true;
 	return (
-		parsed.countryCallingCode === getCountryCallingCode(value.countryIso2) &&
+		parsed.countryCallingCode ===
+			getCountryCallingCode(value.countryIso2, metadata) &&
 		isValidForCountry(value.countryIso2, parsed.nationalNumber)
 	);
 }
@@ -450,14 +562,15 @@ export function isPhoneFieldValue(value: unknown): value is PhoneFieldValue {
 		return false;
 	}
 
-	const country = getDefaultCountriesMap().get(
-		candidate.countryIso2 as CountryCode,
-	);
-	if (!country) {
+	if (!isCountryCode(candidate.countryIso2)) {
 		return false;
 	}
 
-	const canonical = buildValue(country, candidate.nationalNumber, false);
+	const canonical = buildValueForCode(
+		candidate.countryIso2,
+		candidate.nationalNumber,
+		false,
+	);
 	return (
 		candidate.countryDialCode === canonical.countryDialCode &&
 		candidate.e164 === canonical.e164 &&
@@ -485,6 +598,8 @@ export function fromFormData(formData: FormData, name: string) {
 	if (typeof raw !== "string" || raw.length > MAX_FORM_PAYLOAD_LENGTH) {
 		return null;
 	}
+	// Root's formValue="e164" submits the plain number instead of JSON.
+	if (raw.startsWith("+")) return valueFromE164(raw) ?? null;
 
 	try {
 		const parsed: unknown = JSON.parse(raw);
@@ -501,10 +616,9 @@ export function fromFormData(formData: FormData, name: string) {
 			return null;
 		}
 
-		const country = getDefaultCountriesMap().get(
-			candidate.countryIso2 as CountryCode,
-		);
-		return country ? buildValue(country, candidate.nationalNumber, true) : null;
+		return isCountryCode(candidate.countryIso2)
+			? buildValueForCode(candidate.countryIso2, candidate.nationalNumber, true)
+			: null;
 	} catch {
 		return null;
 	}

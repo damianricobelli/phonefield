@@ -530,3 +530,79 @@ describe("isTooLong", () => {
 		expect(isTooLong(us, "+44 7400 1234567890")).toBe(true);
 	});
 });
+
+describe("public utilities", () => {
+	it("builds a value from an ISO2 code and named options", () => {
+		const country = getCountriesMap().get("US");
+		if (!country) throw new Error("US is missing");
+		const formatted = PhoneFieldUtils.buildValue("US", "2015550123");
+		expect(formatted.nationalNumber).toBe("(201) 555-0123");
+		expect(PhoneFieldUtils.buildValue(country, "2015550123", true)).toEqual(
+			formatted,
+		);
+		expect(
+			PhoneFieldUtils.buildValue("US", "2015550123", { format: false })
+				.nationalNumber,
+		).toBe("2015550123");
+		expect(() => PhoneFieldUtils.buildValue("ZZ" as never, "1")).toThrow();
+	});
+
+	it.each([
+		["+12015550123", "US", "(201) 555-0123"],
+		["+442079460018", "GB", "020 7946 0018"],
+		["+390612345678", "IT", "06 1234 5678"],
+		["+541123456789", "AR", "011 2345-6789"],
+	] as const)("round-trips %s", (e164, countryIso2, nationalNumber) => {
+		expect(PhoneFieldUtils.fromE164(e164)).toEqual({
+			countryIso2,
+			countryDialCode: e164.startsWith("+1") ? "+1" : e164.slice(0, 3),
+			nationalNumber,
+			e164,
+			isValid: true,
+		});
+	});
+
+	it("round-trips an example number of every country", () => {
+		for (const code of PhoneFieldUtils.countries.keys()) {
+			const example = PhoneFieldUtils.getExampleNumber(code, "international");
+			if (!example) continue;
+			const e164 = example.replace(/[^+\d]/g, "");
+			const value = PhoneFieldUtils.fromE164(e164, { country: code });
+			expect(value).toMatchObject({ countryIso2: code, e164, isValid: true });
+		}
+	});
+
+	it("keeps an incomplete number and rejects other text", () => {
+		expect(PhoneFieldUtils.fromE164("+1201555")).toMatchObject({
+			countryIso2: "US",
+			e164: "+1201555",
+			isValid: false,
+		});
+		for (const text of ["", null, undefined, "2015550123", "hello", "+"]) {
+			expect(PhoneFieldUtils.fromE164(text)).toBeUndefined();
+		}
+	});
+
+	it("keeps the preferred country of a shared calling code", () => {
+		expect(PhoneFieldUtils.fromE164("+12015550123", { country: "AR" })).toEqual(
+			PhoneFieldUtils.fromE164("+12015550123"),
+		);
+	});
+
+	it("reads non-ASCII digits", () => {
+		for (const number of [
+			"٠١٠٠١٢٣٤٥٦٧",
+			"۰۱۰۰۱۲۳۴۵۶۷",
+			"０１００１２３４５６７",
+		]) {
+			expect(PhoneFieldUtils.buildValue("EG", number)).toMatchObject({
+				nationalNumber: "010 01234567",
+				e164: "+201001234567",
+				isValid: true,
+			});
+			expect(
+				PhoneFieldUtils.isValid({ countryIso2: "EG", nationalNumber: number }),
+			).toBe(true);
+		}
+	});
+});

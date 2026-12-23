@@ -1,7 +1,8 @@
 import React from "react";
 import type { PhoneFieldCountry } from "../types.js";
-import { defaultCountrySearchText } from "../utils.js";
+import { defaultCountrySearchText, isMainCountry } from "../utils.js";
 import {
+	type PhoneFieldCountryGroup,
 	PhoneFieldCountryLabelsContext,
 	usePhoneFieldCountryContext,
 } from "./context.js";
@@ -72,17 +73,136 @@ export function createCountryMatcher(locale: string) {
 	};
 }
 
-export function useCountryMatcher() {
-	const { locale } = usePhoneFieldCountryContext();
-	return React.useMemo(() => createCountryMatcher(locale), [locale]);
-}
-
-export function matchesCountry(
-	matcher: (text: string, query: string) => boolean,
+/** Decides whether a country stays in the list for a non-empty search. */
+export type PhoneFieldCountryFilter = (
 	country: PhoneFieldCountry,
 	query: string,
+) => boolean;
+
+/** Common names that neither the localized name nor the ISO2 code contain. */
+const COUNTRY_ALIASES: Partial<
+	Record<PhoneFieldCountry["iso2"], readonly string[]>
+> = {
+	AE: ["UAE", "Emirates"],
+	CD: ["DRC", "Zaire"],
+	CI: ["Ivory Coast"],
+	CV: ["Cape Verde"],
+	CZ: ["Czech Republic"],
+	GB: [
+		"UK",
+		"Great Britain",
+		"Britain",
+		"England",
+		"Scotland",
+		"Wales",
+		"Northern Ireland",
+	],
+	KR: ["Republic of Korea"],
+	MK: ["Macedonia"],
+	MM: ["Burma"],
+	NL: ["Holland"],
+	SZ: ["Swaziland"],
+	TL: ["East Timor"],
+	TR: ["Turkey"],
+	US: ["USA", "America"],
+	VA: ["Holy See"],
+};
+
+const NO_MATCH = Number.POSITIVE_INFINITY;
+
+/**
+ * Scores a country for a search; lower is better and `NO_MATCH` hides it. An
+ * exact code or alias comes first ("us" is the United States, not Australia),
+ * then names that start with the text, then words that do, then any substring.
+ */
+function createCountryScorer(locale: string, query: string) {
+	const collator = new Intl.Collator(locale, {
+		usage: "search",
+		sensitivity: "base",
+	});
+	const includes = createCountryMatcher(locale);
+	const needle = query.trim().normalize("NFC");
+	const equals = (text: string) => collator.compare(text, needle) === 0;
+	const startsWith = (text: string) => equals(text.slice(0, needle.length));
+	return (country: PhoneFieldCountry) => {
+		const aliases = COUNTRY_ALIASES[country.iso2] ?? [];
+		if (equals(country.iso2) || aliases.some(equals)) return 0;
+		if (needle === country.dialCode || `+${needle}` === country.dialCode) {
+			return isMainCountry(country) ? 0 : 1;
+		}
+		const name = country.name.normalize("NFC");
+		if (startsWith(name)) return 2;
+		if (
+			aliases.some(startsWith) ||
+			name.split(/[\s\-(]+/).some(startsWith) ||
+			startsWith(country.dialCode) ||
+			startsWith(country.dialCode.slice(1))
+		) {
+			return 3;
+		}
+		return includes(defaultCountrySearchText(country), needle) ? 4 : NO_MATCH;
+	};
+}
+
+/**
+ * Countries that match a search, best match first. A custom `filter` keeps the
+ * list's own order. Groups with the best match come first, so the first item
+ * is always the best one. Returns `null` when there is no search.
+ */
+export function searchCountries(
+	groups: readonly PhoneFieldCountryGroup[],
+	query: string,
+	locale: string,
+	filter?: PhoneFieldCountryFilter,
+): readonly PhoneFieldCountryGroup[] | null {
+	const trimmed = query.trim();
+	if (!trimmed) return null;
+	if (filter) {
+		return groups
+			.map(({ id, items }) => ({
+				id,
+				items: items.filter((country) => filter(country, trimmed)),
+			}))
+			.filter((group) => group.items.length > 0);
+	}
+	const score = createCountryScorer(locale, trimmed);
+	return groups
+		.map(({ id, items }) => {
+			const matches = items
+				.map((country) => ({ country, score: score(country) }))
+				.filter((match) => match.score !== NO_MATCH)
+				.sort((a, b) => a.score - b.score);
+			return {
+				id,
+				items: matches.map((match) => match.country),
+				best: matches[0]?.score ?? NO_MATCH,
+			};
+		})
+		.filter((group) => group.items.length > 0)
+		.sort((a, b) => a.best - b.best)
+		.map(({ id, items }) => ({ id, items }));
+}
+
+/** The list as groups, whether or not `preferredCountries` pins any. */
+export function useCountryGroups(): readonly PhoneFieldCountryGroup[] {
+	const { groups, availableCountries } = usePhoneFieldCountryContext();
+	return React.useMemo(
+		() => groups ?? [{ id: "all" as const, items: availableCountries }],
+		[availableCountries, groups],
+	);
+}
+
+/** Results of `searchCountries` for the current field and search text. */
+export function useCountrySearch(
+	query: string,
+	filter?: PhoneFieldCountryFilter,
 ) {
-	return matcher(defaultCountrySearchText(country), query);
+	const { locale } = usePhoneFieldCountryContext();
+	const groups = useCountryGroups();
+	return React.useMemo(
+		() => searchCountries(groups, query, locale, filter),
+		[filter, groups, locale, query],
+	);
 }
 
 export function ChevronUpDownIcon(props: React.ComponentProps<"svg">) {

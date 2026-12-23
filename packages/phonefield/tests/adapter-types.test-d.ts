@@ -15,6 +15,7 @@ const _radixCountry: Radix.PhoneField.CountryProps = {
 	modal: true,
 	onOpenChange: (_open: boolean) => undefined,
 	labels: { search: "Buscar país" },
+	filter: (country, query) => country.dialCode.includes(query),
 };
 
 const _radixContent: Radix.PhoneField.CountryContentProps = {
@@ -52,6 +53,7 @@ const _ariaCountry: ReactAria.PhoneField.CountryProps = {
 	isOpen: true,
 	onOpenChange: (_isOpen: boolean) => undefined,
 	labels: { empty: "Sin resultados" },
+	filter: (country, query) => country.dialCode.includes(query),
 };
 
 const _ariaCountryWithValue: ReactAria.PhoneField.CountryProps = {

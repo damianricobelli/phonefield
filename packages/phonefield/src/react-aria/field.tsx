@@ -1,3 +1,5 @@
+"use client";
+
 import { Group as AriaGroup } from "react-aria-components/Group";
 import { Label as AriaLabel } from "react-aria-components/Label";
 import { Text } from "react-aria-components/Text";
@@ -10,7 +12,7 @@ import {
 	useDescriptionId,
 	useErrorId,
 } from "../core/field.js";
-import type { PhoneField } from "./component.js";
+import type * as PhoneField from "./types.js";
 
 /**
  * Visual shell for the country trigger and input, built on React Aria's Group.

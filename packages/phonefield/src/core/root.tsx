@@ -4,8 +4,10 @@ import type {
 	PhoneFieldChangeReason,
 	PhoneFieldCountry,
 	PhoneFieldCountryCode,
+	PhoneFieldFormValueFormat,
 	PhoneFieldInputValue,
 	PhoneFieldLang,
+	PhoneFieldRejectDetails,
 	PhoneFieldState,
 	PhoneFieldValue,
 } from "../types.js";
@@ -58,15 +60,34 @@ export type PhoneFieldRootOptions = {
 	lang?: PhoneFieldLang;
 	/** Serializes `{ countryIso2, nationalNumber }` into one FormData entry. */
 	name?: string;
+	/**
+	 * What the FormData entry contains. `"json"` keeps the country and number for
+	 * `fromFormData`; `"e164"` submits plain text such as `+12015550123`, for
+	 * servers that do not use `phonefield/utils`. An incomplete number is
+	 * submitted as typed so far, so validate it on the server either way.
+	 * @default "json"
+	 */
+	formValue?: PhoneFieldFormValueFormat;
 	/** Associates the serialized value with a form outside Root. */
 	form?: string;
 	/** Formats the number as the user types. @default true */
 	formatOnType?: boolean;
 	/** Blocks digits beyond the longest possible number for the country. @default true */
 	limitMaxLength?: boolean;
+	/**
+	 * Called when typed or pasted text is not applied because the number would
+	 * be too long, e.g. to explain why nothing changed.
+	 */
+	onReject?: (details: PhoneFieldRejectDetails) => void;
 	disabled?: boolean;
 	readOnly?: boolean;
 	required?: boolean;
+	/**
+	 * Turns on native constraint validation for incomplete and invalid numbers:
+	 * the browser blocks the form's submission and shows this message. An empty
+	 * field is still covered by `required`.
+	 */
+	validationMessage?: string | ((state: PhoneFieldState) => string);
 	/**
 	 * Marks the field invalid, e.g. for a server or form-library error. Automatic
 	 * validation still applies when `false`, unless `autoInvalid` is `false`.
@@ -182,12 +203,15 @@ export function usePhoneFieldRoot(
 		preferredCountries: preferredCountriesProp,
 		lang,
 		name,
+		formValue = "json",
 		form,
 		formatOnType = true,
 		limitMaxLength = true,
+		onReject,
 		disabled = false,
 		readOnly = false,
 		required = false,
+		validationMessage,
 		invalid,
 		autoInvalid = true,
 		onFocus,
@@ -258,11 +282,18 @@ export function usePhoneFieldRoot(
 		start: normalizedValue.nationalNumber.length,
 		end: normalizedValue.nationalNumber.length,
 	});
-	// Country's context stays stable while typing, so its callback reads the
-	// latest value through a ref synchronized after every committed render.
-	React.useEffect(() => {
+	// Actions read the latest value through this ref, so they keep their identity
+	// while typing and back-to-back calls compose. applyValue moves it ahead of
+	// the render; every commit puts it back to the value that was rendered, which
+	// drops an update a controlled parent did not accept.
+	const [changeCount, countChange] = React.useReducer(
+		(count: number) => count + 1,
+		0,
+	);
+	// changeCount re-runs this after a rejected change, when the value is the same.
+	useIsomorphicLayoutEffect(() => {
 		currentValueRef.current = normalizedValue;
-	}, [normalizedValue]);
+	}, [changeCount, normalizedValue]);
 
 	// Focus can move between the input, the trigger, and the portaled popup.
 	// React focus events bubble through portals, so a blur followed by a focus
@@ -310,17 +341,27 @@ export function usePhoneFieldRoot(
 	// Read the latest callback through a ref so actions keep their identity
 	// even when the parent passes an inline onValueChange.
 	const onValueChangeRef = React.useRef(onValueChange);
+	const onRejectRef = React.useRef(onReject);
 	useIsomorphicLayoutEffect(() => {
 		onValueChangeRef.current = onValueChange;
+		onRejectRef.current = onReject;
 	});
+	const reject = React.useCallback((details: PhoneFieldRejectDetails) => {
+		onRejectRef.current?.(details);
+	}, []);
 	const applyValue = React.useCallback(
-		(nextValue: PhoneFieldValue, reason: PhoneFieldChangeReason) => {
-			if (!isControlled) {
-				setInternalValue(nextValue);
-				currentValueRef.current = nextValue;
-			}
-			onValueChangeRef.current?.(nextValue, { reason });
-			return nextValue;
+		(
+			nextValue: PhoneFieldValue,
+			reason: PhoneFieldChangeReason,
+			extension?: string,
+		) => {
+			if (isControlled) countChange();
+			else setInternalValue(nextValue);
+			currentValueRef.current = nextValue;
+			onValueChangeRef.current?.(
+				nextValue,
+				extension === undefined ? { reason } : { reason, extension },
+			);
 		},
 		[isControlled],
 	);
@@ -330,6 +371,7 @@ export function usePhoneFieldRoot(
 			nextCountry: PhoneFieldCountry,
 			nextNumber: string,
 			editKind: PhoneFieldEditKind,
+			extension?: string,
 		) => {
 			const currentInputValue = toInputValue(currentValueRef.current);
 			const nextValue = buildValue(nextCountry, nextNumber, formatOnType);
@@ -339,16 +381,16 @@ export function usePhoneFieldRoot(
 				selectionRef.current,
 				editKind,
 			);
-			return applyValue(nextValue, toChangeReason(editKind));
+			applyValue(nextValue, toChangeReason(editKind), extension);
 		},
 		[applyValue, formatOnType],
 	);
 
 	const accepts = React.useCallback(
-		(number: string) => {
+		(number: string, nextCountry?: PhoneFieldCountry) => {
 			if (!limitMaxLength) return true;
 			const current = currentValueRef.current;
-			const country = findCountry(current.countryIso2);
+			const country = nextCountry ?? findCountry(current.countryIso2);
 			if (!isTooLong(country, number)) return true;
 			// Never trap the user: edits that do not add digits stay allowed even
 			// when the current number is already too long (e.g. after a country switch).
@@ -383,7 +425,11 @@ export function usePhoneFieldRoot(
 		[commitValue],
 	);
 	const setNumber = React.useCallback(
-		(number: string, editKind: PhoneFieldEditKind = "unknown") => {
+		(
+			number: string,
+			editKind: PhoneFieldEditKind = "unknown",
+			extension?: string,
+		) => {
 			if (isGrowingEdit(editKind) && !accepts(number)) return false;
 			// Read the latest committed country, not the last render's, so
 			// back-to-back calls (setCountry then setNumber) compose.
@@ -392,13 +438,19 @@ export function usePhoneFieldRoot(
 			const nextCountry =
 				(internationalCountry && getCountry(internationalCountry)) ||
 				currentCountry;
-			const nextValue = commitValue(nextCountry, number, editKind);
-			// Keep back-to-back uncontrolled events synchronous. Controlled values
-			// are synchronized only after the parent accepts the update.
-			if (!isControlled) currentValueRef.current = nextValue;
+			commitValue(nextCountry, number, editKind, extension);
 			return true;
 		},
-		[accepts, commitValue, findCountry, getCountry, isControlled],
+		[accepts, commitValue, findCountry, getCountry],
+	);
+	const setValue = React.useCallback(
+		({ countryIso2, nationalNumber }: PhoneFieldInputValue) => {
+			const country = getCountry(countryIso2);
+			if (!country || !accepts(nationalNumber, country)) return false;
+			commitValue(country, nationalNumber, "replace");
+			return true;
+		},
+		[accepts, commitValue, getCountry],
 	);
 	const rememberSelection = React.useCallback(
 		(selection: PhoneFieldInputSelection) => {
@@ -512,12 +564,24 @@ export function usePhoneFieldRoot(
 		}),
 		[controlId, descriptionId, errorId, markTouched, state],
 	);
+	let validity: string | undefined;
+	if (validationMessage !== undefined) {
+		if (!filled || normalizedValue.isValid) validity = "";
+		else if (typeof validationMessage === "function") {
+			validity = validationMessage(state);
+		} else validity = validationMessage;
+	}
 	const inputContextValue = React.useMemo<PhoneFieldInputContextValue>(
 		() => ({
 			value: normalizedValue,
 			inputRef,
 			setNumber,
+			setValue,
 			accepts,
+			reject,
+			validationMessage: validity,
+			form,
+			formatOnType,
 			rememberSelection,
 			breakHistoryGroup,
 			undo,
@@ -526,11 +590,16 @@ export function usePhoneFieldRoot(
 		[
 			accepts,
 			breakHistoryGroup,
+			form,
+			formatOnType,
 			normalizedValue,
 			redo,
+			reject,
 			rememberSelection,
 			setNumber,
+			setValue,
 			undo,
+			validity,
 		],
 	);
 
@@ -575,7 +644,11 @@ export function usePhoneFieldRoot(
 			name={name}
 			form={form}
 			disabled={disabled}
-			value={JSON.stringify(toFormValue(normalizedValue))}
+			value={
+				formValue === "e164"
+					? (normalizedValue.e164 ?? "")
+					: JSON.stringify(toFormValue(normalizedValue))
+			}
 			data-slot="phone-field-hidden-input"
 		/>
 	) : null;
@@ -613,12 +686,15 @@ export function splitRootProps<
 		preferredCountries,
 		lang,
 		name,
+		formValue,
 		form,
 		formatOnType,
 		limitMaxLength,
+		onReject,
 		disabled,
 		readOnly,
 		required,
+		validationMessage,
 		invalid,
 		autoInvalid,
 		onFocus,
@@ -635,12 +711,15 @@ export function splitRootProps<
 			preferredCountries,
 			lang,
 			name,
+			formValue,
 			form,
 			formatOnType,
 			limitMaxLength,
+			onReject,
 			disabled,
 			readOnly,
 			required,
+			validationMessage,
 			invalid,
 			autoInvalid,
 			onFocus,

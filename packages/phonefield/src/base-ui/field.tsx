@@ -1,3 +1,5 @@
+"use client";
+
 import { useRender } from "@base-ui/react/use-render";
 import type React from "react";
 import { withRef } from "../core/compat.js";
@@ -8,7 +10,7 @@ import {
 	useDescriptionId,
 	useErrorId,
 } from "../core/field.js";
-import type { PhoneField } from "./component.js";
+import type * as PhoneField from "./types.js";
 
 /**
  * Visual shell for the country trigger and input. Mirrors Root's state as

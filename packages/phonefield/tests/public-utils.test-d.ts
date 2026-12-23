@@ -28,6 +28,20 @@ export const validatesValue: boolean = isValid({
 	isValid: true,
 });
 
+declare const buildValue: typeof Utils.buildValue;
+declare const fromE164: typeof Utils.fromE164;
+export const builtFromCode = buildValue("US", "2025550123", { format: false });
+export const builtWithBoolean = buildValue(
+	{ iso2: "US", name: "United States", dialCode: "+1" },
+	"2025550123",
+	true,
+);
+// @ts-expect-error The country must be an ISO2 code.
+export const builtFromName = buildValue("United States", "2025550123");
+export const fromStored: ReturnType<typeof Utils.fromE164> = fromE164(null, {
+	country: "US",
+});
+
 // @ts-expect-error Internal locale normalization is not part of phonefield/utils.
 export type InternalNormalizeLang = typeof Utils.normalizeLang;
 // @ts-expect-error Internal digit handling is not part of phonefield/utils.

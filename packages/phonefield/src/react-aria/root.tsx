@@ -5,7 +5,7 @@ import { useRenderProps } from "react-aria-components/useRenderProps";
 import { withRef } from "../core/compat.js";
 import { type DataAttributes, getStateDataAttributes } from "../core/field.js";
 import { splitRootProps, usePhoneFieldRoot } from "../core/root.js";
-import type { PhoneField } from "./component.js";
+import type * as PhoneField from "./types.js";
 
 /**
  * Owns the phone value, field state, history, and form serialization.

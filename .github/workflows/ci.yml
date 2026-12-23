@@ -47,6 +47,9 @@ jobs:
       - name: Build workspace and verify package
         run: pnpm build
 
+      - name: Check bundle size
+        run: pnpm --filter ./packages/phonefield size
+
   # The published peer ranges are tested at both ends: the oldest React and
   # primitives versions PhoneField supports, and React 18 with current primitives.
   compatibility:
