@@ -1,5 +1,5 @@
 import { CheckIcon, ChevronDownIcon, SearchIcon } from "lucide-react";
-import { PhoneField, usePhoneField } from "phonefield/radix";
+import { PhoneField, usePhoneFieldCountry } from "phonefield/radix";
 import { getExampleNumber } from "phonefield/utils";
 import * as React from "react";
 import { Button } from "@/components/ui/button";
@@ -48,7 +48,7 @@ export function PhoneInputDrawer() {
 	);
 }
 
-// Any picker can drive the field: usePhoneField() exposes the
+// Any picker can drive the field: usePhoneFieldCountry() exposes the
 // available countries, the selected one, a setter, and focusInput().
 function CountryDrawer() {
 	const {
@@ -56,7 +56,7 @@ function CountryDrawer() {
 		countries,
 		setCountry,
 		focusInput,
-	} = usePhoneField();
+	} = usePhoneFieldCountry();
 	const [open, setOpen] = React.useState(false);
 	const pickedRef = React.useRef(false);
 	const [query, setQuery] = React.useState("");

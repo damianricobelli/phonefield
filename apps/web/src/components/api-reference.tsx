@@ -1,6 +1,7 @@
 import type React from "react";
 import {
 	type ApiProperty,
+	countryHookKeys,
 	countryParts,
 	countryProperties,
 	fieldParts,
@@ -206,7 +207,10 @@ export function ComponentApiReference() {
 					<>
 						Reads and drives the nearest Root from your own parts: a native{" "}
 						<code>select</code>, a drawer, or a status message. Must be called
-						inside <code>PhoneField.Root</code>.
+						inside <code>PhoneField.Root</code>. A picker can use{" "}
+						<code>usePhoneFieldCountry()</code> instead: it returns only{" "}
+						{countryHookKeys.join(", ")}, and does not re-render its component
+						while the user types.
 					</>
 				}
 			>

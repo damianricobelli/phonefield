@@ -44,7 +44,7 @@ export function PhoneNumber() {
 - `Group` is the visual shell; `Label`, `Description`, and `Error` are linked to the input.
 - `Country` is a searchable picker; pass `Country*` parts as children to customize it.
 - `Input` is the telephone input; it formats, handles paste, and limits length.
-- `usePhoneField()` drives Root from your own parts.
+- `usePhoneField()` and `usePhoneFieldCountry()` drive Root from your own parts.
 - `phonefield/utils` parses and validates on client and server.
 
 The [package guide](./packages/phonefield/README.md) covers composition, field state, forms, and utilities. The documentation site has the full API reference and typechecked examples.
