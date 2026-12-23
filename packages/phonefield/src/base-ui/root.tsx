@@ -4,7 +4,7 @@ import { useRender } from "@base-ui/react/use-render";
 import type React from "react";
 import { withRef } from "../core/compat.js";
 import { splitRootProps, usePhoneFieldRoot } from "../core/root.js";
-import type { PhoneField } from "./component.js";
+import type * as PhoneField from "./types.js";
 
 /**
  * Owns the phone value, field state, history, and form serialization.

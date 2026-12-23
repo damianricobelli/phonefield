@@ -42,34 +42,35 @@
     },
     "./base-ui": {
       "types": "./dist/base-ui/index.d.ts",
-      "import": "./dist/base-ui.js",
-      "default": "./dist/base-ui.js"
+      "import": "./dist/base-ui/index.js",
+      "default": "./dist/base-ui/index.js"
     },
     "./radix": {
       "types": "./dist/radix/index.d.ts",
-      "import": "./dist/radix.js",
-      "default": "./dist/radix.js"
+      "import": "./dist/radix/index.js",
+      "default": "./dist/radix/index.js"
     },
     "./react-aria": {
       "types": "./dist/react-aria/index.d.ts",
-      "import": "./dist/react-aria.js",
-      "default": "./dist/react-aria.js"
+      "import": "./dist/react-aria/index.js",
+      "default": "./dist/react-aria/index.js"
     },
     "./utils": {
       "types": "./dist/public-utils.d.ts",
-      "import": "./dist/utils.js",
-      "default": "./dist/utils.js"
+      "import": "./dist/public-utils.js",
+      "default": "./dist/public-utils.js"
     },
     "./package.json": "./package.json"
   },
   "scripts": {
-    "build": "tsup && node scripts/verify-package.mjs",
+    "build": "tsup && node scripts/verify-package.mjs && publint --strict",
     "check": "biome check src tests scripts",
     "dev": "tsup --watch",
     "lint": "biome lint src tests scripts",
     "typecheck": "tsc --noEmit",
     "prepublishOnly": "pnpm run build",
-    "test": "vitest run"
+    "test": "vitest run",
+    "size": "node scripts/check-size.mjs"
   },
   "peerDependencies": {
     "@base-ui/react": ">=1.2.0 <2",
@@ -99,6 +100,7 @@
     "@types/react": "^19.3.0",
     "@types/react-dom": "^19.3.0",
     "jsdom": "^30.1.3",
+    "publint": "^0.3.25",
     "radix-ui": "^1.8.1",
     "react-aria-components": "^1.22.1",
     "tsup": "^9.0.0",

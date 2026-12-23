@@ -84,6 +84,8 @@ Library conventions carry through: Radix `Country` takes Popover props (`open`, 
 
 Picking a country moves focus to the phone input, with the caret after the digits already typed, so the user can go straight to the number. Closing the picker without picking (Escape, clicking outside) returns focus to the trigger, and typing on the closed trigger keeps it there. Pass `focusInputOnSelect={false}` to `Country` to always return focus to the trigger.
 
+The search ranks its results, so Enter picks the likely country: an exact ISO2 code, dial code, or common name first (`us`, `44`, `UK`, `Holland`), then names that start with the text, then the rest. It ignores case and accents. To decide the matches yourself, pass `filter={(country, query) => boolean}` to `Country` in Radix and React Aria, or Combobox's own `filter` in Base UI; the list then keeps its order.
+
 The examples below use the Base UI entry.
 
 ## Labels and errors
@@ -173,13 +175,15 @@ Root's `onFocus` and `onBlur` describe the whole field: `onFocus` runs when focu
 
 ## Custom parts
 
-`usePhoneField()` reads and drives the nearest Root: `{ value, state, country, countries, setCountry, setNumber, focusInput }`. Call `focusInput()` when a custom picker closes after a pick, to move focus to the number like the built-in picker does.
+`usePhoneField()` reads and drives the nearest Root: `{ value, state, country, countries, setCountry, setNumber, setValue, focusInput }`. `setValue({ countryIso2, nationalNumber })` replaces both in one change. `setNumber` and `setValue` return `false` when the value was not applied, e.g. because the number is too long. Call `focusInput()` when a custom picker closes after a pick, to move focus to the number like the built-in picker does.
+
+A country picker does not need the number: `usePhoneFieldCountry()` returns `{ country, countries, setCountry, focusInput }`, and components that use it do not re-render while the user types.
 
 ```tsx
-import { usePhoneField } from "phonefield";
+import { usePhoneFieldCountry } from "phonefield";
 
 function NativeCountrySelect() {
-  const { country, countries, setCountry } = usePhoneField();
+  const { country, countries, setCountry } = usePhoneFieldCountry();
   return (
     <select
       aria-label="Country"
@@ -204,7 +208,29 @@ import { fromFormData } from "phonefield/utils";
 const phone = fromFormData(formData, "phone"); // PhoneField.Value | null
 ```
 
-`phonefield/utils` runs on client and server: `parse`, `isValid`, `buildValue`, `fromFormData`, `toFormValue`, `getCountries`, `countries`, and `getExampleNumber`. `parse` and `isValid` accept a string, a `PhoneField.Value`, or just `{ countryIso2, nationalNumber }`, and always revalidate.
+A server that does not use `phonefield/utils` can receive plain text instead: with `formValue="e164"`, the entry is `+12015550123`. An incomplete number is submitted as typed so far, so validate it either way. `fromFormData` reads both formats.
+
+To start from a stored number, use `fromE164`. It returns `undefined` for `null` and for text that is not an international number:
+
+```tsx
+import { fromE164 } from "phonefield/utils";
+
+<PhoneField.Root defaultValue={fromE164(user.phone)} />;
+```
+
+Countries that share a calling code can be ambiguous; `fromE164(user.phone, { country: "AX" })` keeps the country you stored.
+
+`phonefield/utils` runs on client and server: `parse`, `isValid`, `buildValue`, `fromE164`, `fromFormData`, `toFormValue`, `getCountries`, `countries`, and `getExampleNumber`. `parse` and `isValid` accept a string, a `PhoneField.Value`, or just `{ countryIso2, nationalNumber }`, and always revalidate.
+
+### Native validation
+
+`required` already uses the browser's own validation. Pass `validationMessage` to extend it to incomplete and invalid numbers: the browser blocks the submission, focuses the input, and shows the message.
+
+```tsx
+<PhoneField.Root name="phone" required validationMessage="Enter a valid phone number.">
+```
+
+It takes a function of the field state too. Leave it out when a form library or a `noValidate` form owns the errors.
 
 ### Form libraries
 
@@ -250,11 +276,55 @@ const form = useForm({
 ## Behavior
 
 - Pasting `+44 20 7946 0018` selects the United Kingdom and shows `020 7946 0018`. Countries excluded by `countries` are kept as invalid text.
-- Digits beyond the longest possible number for the country are blocked. Opt out with `limitMaxLength={false}`.
+- Pasting `(201) 555-0123 x123` keeps the number and reports the extension as `details.extension` in `onValueChange`. It is not part of the value.
+- Digits beyond the longest possible number for the country are blocked. `onReject({ reason, source, number })` runs when that happens. Opt out with `limitMaxLength={false}`.
+- Editing in the middle of the number keeps the caret next to the digit just typed or deleted.
+- Digits from other scripts, such as Arabic (`٠١٢`), are converted.
 - `Cmd/Ctrl+Z` and `Cmd/Ctrl+Shift+Z` (or `Ctrl+Y`) undo and redo number and country changes as native-style transactions.
 - `isValid` is `false` when the number belongs to a different country than the selected one.
 - Country names come from `Intl.DisplayNames`, which can differ between Node and browsers for a few regions. Server-rendering every name (a native `<select>`) can cause hydration warnings.
 - A `data-slot` you pass to a part wins over PhoneField's. A component composed with `render` or `asChild` receives PhoneField's slot as a prop, unless you set one on it.
 - With `@base-ui/react` older than 1.8, Base UI keeps a read-only picker closed. From 1.8 it opens for browsing. The selection never changes while read-only.
+
+- With React Aria, the country list loads the first time the picker is focused or opened, or right away when `Country` has `autoComplete`.
+
+## Server Components
+
+`PhoneField` parts can be rendered from a React Server Component; each part is its own client boundary. Functions cannot cross it, so handlers (`onValueChange`), function children, function placeholders, and `usePhoneField()` still need a file with `"use client"`. `phonefield/utils` has no client code.
+
+## Bundle size
+
+Import the parts you use from `PhoneField` as usual. Vite (Rolldown) leaves out the rest, so a field with your own picker does not include the built-in one. Gzipped, with the primitives library and `libphonenumber-js`, without React:
+
+| | Root + Input | with Country |
+| --- | --- | --- |
+| `phonefield` | 43 KB | 87 KB |
+| `phonefield/radix` | 41 KB | 65 KB |
+| `phonefield/react-aria` | 45 KB | 102 KB |
+
+esbuild does not remove unused members of a re-exported namespace, so an app bundled with it gets the full size in both cases.
+
+About 20 KB of each figure is phone metadata for every country. If you support only a few, generate your own with [`libphonenumber-metadata-generator`](https://www.npmjs.com/package/libphonenumber-metadata-generator):
+
+```bash
+npx libphonenumber-metadata-generator metadata.custom.json --countries US,CA,AR
+```
+
+Then alias `libphonenumber-js/min/metadata`, the only module PhoneField reads it from:
+
+```ts
+// vite.config.ts
+export default defineConfig({
+  resolve: {
+    alias: {
+      "libphonenumber-js/min/metadata": resolve(import.meta.dirname, "metadata.custom.json"),
+    },
+  },
+  // Server rendering must use the same metadata.
+  ssr: { noExternal: ["phonefield"] },
+});
+```
+
+The picker then lists only those countries, and other numbers are invalid. Use the alias on the server too, or it renders and validates every country; without a bundler there, pass the same list to `countries`.
 
 See the [documentation](https://phonefield.vercel.app) for the full API reference.

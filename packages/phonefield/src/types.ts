@@ -58,7 +58,25 @@ export type PhoneFieldChangeReason =
 /** Second argument of `onValueChange`. */
 export type PhoneFieldChangeDetails = {
 	reason: PhoneFieldChangeReason;
+	/**
+	 * Extension found in the pasted text, e.g. `"123"` for
+	 * `(201) 555-0123 x123`. It is not part of the value.
+	 */
+	extension?: string;
 };
+
+/** Argument of Root's `onReject`: an edit the field did not apply. */
+export type PhoneFieldRejectDetails = {
+	/** `"too-long"`: more digits than any number in the country can have. */
+	reason: "too-long";
+	/** How the user entered the text. */
+	source: "input" | "paste";
+	/** What the input would have contained. */
+	number: string;
+};
+
+/** How Root serializes the value into its FormData entry. */
+export type PhoneFieldFormValueFormat = "json" | "e164";
 
 /**
  * Field state shared by every part. Each boolean is mirrored as a `data-*`

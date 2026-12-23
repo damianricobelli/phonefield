@@ -1,3 +1,5 @@
+"use client";
+
 import React from "react";
 import { Autocomplete } from "react-aria-components/Autocomplete";
 import { Button, ButtonContext } from "react-aria-components/Button";
@@ -14,11 +16,12 @@ import { SearchField } from "react-aria-components/SearchField";
 import { Select, SelectValue } from "react-aria-components/Select";
 import { SelectionIndicator } from "react-aria-components/SelectionIndicator";
 import { useSlottedContext } from "react-aria-components/slots";
-import { withRef } from "../core/compat.js";
+import { useIsomorphicLayoutEffect, withRef } from "../core/compat.js";
 import {
 	type PhoneFieldCountryGroup,
 	PhoneFieldCountryLabelsContext,
 	usePhoneFieldCountryContext,
+	usePhoneFieldStateContext,
 } from "../core/context.js";
 import {
 	CheckIcon,
@@ -27,12 +30,14 @@ import {
 	getCountryItemText,
 	getCountryTriggerLabel,
 	getCountryValueText,
+	type PhoneFieldCountryFilter,
+	useCountryGroups,
 	useCountryLabels,
-	useCountryMatcher,
+	useCountrySearch,
 } from "../core/country.js";
 import type { PhoneFieldCountry } from "../types.js";
 import { defaultCountrySearchText } from "../utils.js";
-import type { PhoneField } from "./component.js";
+import type * as PhoneField from "./types.js";
 
 function DefaultCountryAnatomy() {
 	return (
@@ -46,6 +51,115 @@ function DefaultCountryAnatomy() {
 	);
 }
 
+type AriaCountryContextValue = {
+	open: boolean;
+	/** The list has every country. Until then it stays empty; see CountryList. */
+	loaded: boolean;
+	query: string;
+	setQuery: (query: string) => void;
+	/** Every country, best matches first while searching. */
+	groups: readonly PhoneFieldCountryGroup[];
+	/** ISO2 codes that match the search, or `null` when there is no search. */
+	matches: ReadonlySet<string> | null;
+};
+
+const AriaCountryContext = React.createContext<AriaCountryContextValue | null>(
+	null,
+);
+
+function useAriaCountry(part: string) {
+	const context = React.useContext(AriaCountryContext);
+	if (!context) {
+		throw new Error(`${part} must be used inside <PhoneField.Country>.`);
+	}
+	return context;
+}
+
+function subscribeToNothing() {
+	return () => {};
+}
+
+/** False on the server and during hydration, true afterwards. */
+function useIsHydrated() {
+	return React.useSyncExternalStore(
+		subscribeToNothing,
+		() => true,
+		() => false,
+	);
+}
+
+/**
+ * Puts the matches first, best match on top, and keeps the rest after them.
+ * Autocomplete hides what does not match; removing it would also remove the
+ * selected country from Select's collection.
+ */
+function orderByMatch(
+	groups: readonly PhoneFieldCountryGroup[],
+	results: readonly PhoneFieldCountryGroup[],
+	matches: ReadonlySet<string>,
+) {
+	const ordered = results.map(({ id, items }) => ({
+		id,
+		items: [
+			...items,
+			...(groups.find((group) => group.id === id)?.items ?? []).filter(
+				(country) => !matches.has(country.iso2),
+			),
+		],
+	}));
+	const found = new Set(results.map((group) => group.id));
+	return [...ordered, ...groups.filter((group) => !found.has(group.id))];
+}
+
+/**
+ * Search and loading state, above Select so that neither typing in the search
+ * nor a change of field state re-renders Select itself.
+ */
+function CountryListProvider({
+	open,
+	eager,
+	filter,
+	children,
+}: {
+	open: boolean;
+	eager: boolean;
+	filter: PhoneFieldCountryFilter | undefined;
+	children: React.ReactNode;
+}) {
+	const { state } = usePhoneFieldStateContext("PhoneField.Country");
+	const hydrated = useIsHydrated();
+	const [used, setUsed] = React.useState(false);
+	const isUsed = used || open || state.focused;
+	if (isUsed && !used) setUsed(true);
+
+	const [query, setQuery] = React.useState("");
+	const allGroups = useCountryGroups();
+	const results = useCountrySearch(query, filter);
+	const value = React.useMemo<AriaCountryContextValue>(() => {
+		const matches =
+			results &&
+			new Set<string>(
+				results.flatMap((group) => group.items.map(({ iso2 }) => iso2)),
+			);
+		return {
+			open,
+			loaded: hydrated && (eager || isUsed),
+			query,
+			setQuery,
+			groups:
+				results && matches
+					? orderByMatch(allGroups, results, matches)
+					: allGroups,
+			matches,
+		};
+	}, [allGroups, eager, hydrated, isUsed, open, query, results]);
+	return (
+		<AriaCountryContext.Provider value={value}>
+			{children}
+		</AriaCountryContext.Provider>
+	);
+}
+
 const DISPLAY_CONTENTS = { display: "contents" } as const;
 
 function CountryComponent({
@@ -54,6 +168,7 @@ function CountryComponent({
 	isDisabled,
 	focusInputOnSelect = true,
 	onOpenChange,
+	filter,
 	...props
 }: PhoneField.CountryProps) {
 	const {
@@ -66,11 +181,14 @@ function CountryComponent({
 	} = usePhoneFieldCountryContext();
 	const hasLabel =
 		props["aria-label"] !== undefined || props["aria-labelledby"] !== undefined;
+	const [uncontrolledOpen, setUncontrolledOpen] = React.useState(
+		props.defaultOpen ?? false,
+	);
 	const focusInputOnCloseRef = React.useRef(false);
 	const frameRef = React.useRef(0);
 	React.useEffect(() => () => cancelAnimationFrame(frameRef.current), []);
 
-	return (
+	const select = (
 		<Select<PhoneFieldCountry>
 			aria-label={
 				hasLabel ? undefined : getCountryTriggerLabel(selectedCountry)
@@ -83,6 +201,9 @@ function CountryComponent({
 					: undefined
 			}
 			data-slot="phone-field-country"
+			// The list can still be empty when a click opens the picker without
+			// focusing the trigger first, as screen readers do.
+			allowsEmptyCollection
 			{...props}
 			isDisabled={disabled || isDisabled}
 			// Root always resolves the selection from the available countries.
@@ -95,6 +216,7 @@ function CountryComponent({
 				focusInputOnCloseRef.current = focusInputOnSelect;
 			}}
 			onOpenChange={(isOpen) => {
+				setUncontrolledOpen(isOpen);
 				onOpenChange?.(isOpen);
 				const picked = !isOpen && focusInputOnCloseRef.current;
 				focusInputOnCloseRef.current = false;
@@ -114,6 +236,16 @@ function CountryComponent({
 			</PhoneFieldCountryLabelsContext.Provider>
 		</Select>
 	);
+	return (
+		<CountryListProvider
+			open={props.isOpen ?? uncontrolledOpen}
+			// Browsers fill the hidden <select> without focusing the field.
+			eager={props.autoComplete !== undefined}
+			filter={filter}
+		>
+			{select}
+		</CountryListProvider>
+	);
 }
 
 /**
@@ -121,6 +253,8 @@ function CountryComponent({
  * renders a complete, unstyled picker; compose the `Country*` parts to customize it.
  */
 export const Country = React.memo(CountryComponent);
+/** Country descriptor: iso2, name, dialCode, flag. */
+export type Country = PhoneField.Country;
 
 /** Button that opens the picker. Defaults to the selected flag, dial code, and an icon. */
 export const CountryTrigger = withRef(function CountryTrigger({
@@ -195,17 +329,49 @@ export const CountryPopover = withRef(function CountryPopover({
 	children,
 	...props
 }: PhoneField.CountryPopoverProps) {
-	const matcher = useCountryMatcher();
 	return (
 		<Popover offset={4} data-slot="phone-field-country-popover" {...props}>
 			{(renderProps) => (
-				<Autocomplete filter={matcher}>
+				<CountryAutocomplete>
 					{typeof children === "function" ? children(renderProps) : children}
-				</Autocomplete>
+				</CountryAutocomplete>
 			)}
 		</Popover>
 	);
 });
+
+function CountryAutocomplete({ children }: { children: React.ReactNode }) {
+	const { query, setQuery, groups, matches } = useAriaCountry(
+		"PhoneField.CountryPopover",
+	);
+	// The search starts empty each time the popover opens.
+	React.useEffect(() => () => setQuery(""), [setQuery]);
+	// The filter applies one pass before the list shows its new order, and
+	// Autocomplete highlights the first item as soon as there is one. When that
+	// would not be the best match, show nothing for that pass; it is never painted.
+	const [shownGroups, setShownGroups] = React.useState(groups);
+	useIsomorphicLayoutEffect(() => {
+		setShownGroups(groups);
+	}, [groups]);
+	const highlightsBestMatch =
+		!matches ||
+		shownGroups === groups ||
+		groups[0]?.items[0] ===
+			shownGroups
+				.flatMap((group) => group.items)
+				.find((country) => matches.has(country.iso2));
+	return (
+		<Autocomplete
+			inputValue={query}
+			onInputChange={setQuery}
+			filter={(_textValue, _inputValue, node) =>
+				!matches || (highlightsBestMatch && matches.has(String(node.key)))
+			}
+		>
+			{children}
+		</Autocomplete>
+	);
+}
 
 /**
  * Search field that filters by name, ISO2 code, or dial code. Focused when
@@ -259,19 +425,6 @@ export const CountryEmpty = withRef(function CountryEmpty({
 
 const NO_ITEMS: readonly PhoneFieldCountry[] = [];
 
-function subscribeToNothing() {
-	return () => {};
-}
-
-/** False on the server and during hydration, true afterwards. */
-function useIsHydrated() {
-	return React.useSyncExternalStore(
-		subscribeToNothing,
-		() => true,
-		() => false,
-	);
-}
-
 function renderDefaultEmptyState() {
 	return <CountryEmpty />;
 }
@@ -286,23 +439,37 @@ export const CountryList = withRef(function CountryList({
 	renderEmptyState = renderDefaultEmptyState,
 	...props
 }: PhoneField.CountryListProps) {
-	const context = usePhoneFieldCountryContext("PhoneField.CountryList");
-	// Select mirrors its items into a hidden native <select> for autofill.
-	// Country names come from Intl.DisplayNames and differ between Node and
-	// browsers, so add the items only after hydration to keep SSR stable.
-	const hydrated = useIsHydrated();
-	const availableCountries = hydrated ? context.availableCountries : NO_ITEMS;
-	const groups = hydrated ? context.groups : null;
-	const renderCountry = (country: PhoneFieldCountry) =>
-		children ? children(country) : <CountryItem country={country} />;
+	const { groups: pinned } = usePhoneFieldCountryContext(
+		"PhoneField.CountryList",
+	);
+	const { groups, loaded, open } = useAriaCountry("PhoneField.CountryList");
+	// Select keeps every item in a hidden native <select>, even while closed.
+	// Add them once the field is used: focus always comes before opening the
+	// picker or typing on the trigger. This also keeps SSR stable, because
+	// country names come from Intl.DisplayNames and differ between Node and
+	// browsers.
+	const isGrouped = pinned !== null && loaded;
 
-	if (groups) {
+	// An inline function child changes on every parent render and would rebuild
+	// each item. While closed nobody sees them, so keep the last ones.
+	const [renderedChildren, setRenderedChildren] = React.useState(
+		() => children,
+	);
+	if (open && renderedChildren !== children) {
+		setRenderedChildren(() => children);
+	}
+	const itemChildren = open ? children : renderedChildren;
+	const dependencies = [itemChildren, ...(props.dependencies ?? [])];
+	const renderCountry = (country: PhoneFieldCountry) =>
+		itemChildren ? itemChildren(country) : <CountryItem country={country} />;
+
+	if (isGrouped) {
 		return (
 			<ListBox<PhoneFieldCountryGroup>
 				data-slot="phone-field-country-list"
 				{...props}
 				items={groups}
-				dependencies={[children, ...(props.dependencies ?? [])]}
+				dependencies={dependencies}
 				renderEmptyState={renderEmptyState}
 			>
 				{(group) => (
@@ -311,10 +478,7 @@ export const CountryList = withRef(function CountryList({
 						data-slot="phone-field-country-group"
 						data-preferred={group.id === "preferred" ? "" : undefined}
 					>
-						<Collection
-							items={group.items}
-							dependencies={[children, ...(props.dependencies ?? [])]}
-						>
+						<Collection items={group.items} dependencies={dependencies}>
 							{renderCountry}
 						</Collection>
 					</ListBoxSection>
@@ -327,8 +491,8 @@ export const CountryList = withRef(function CountryList({
 		<ListBox<PhoneFieldCountry>
 			data-slot="phone-field-country-list"
 			{...props}
-			items={availableCountries}
-			dependencies={[children, ...(props.dependencies ?? [])]}
+			items={loaded ? groups[0]?.items : NO_ITEMS}
+			dependencies={dependencies}
 			renderEmptyState={renderEmptyState}
 		>
 			{renderCountry}

@@ -1,4 +1,8 @@
-import type { PhoneField, UsePhoneFieldReturnValue } from "phonefield";
+import type {
+	PhoneField,
+	UsePhoneFieldCountryReturnValue,
+	UsePhoneFieldReturnValue,
+} from "phonefield";
 import type React from "react";
 
 export type ApiProperty<Name extends string = string> = {
@@ -61,10 +65,17 @@ export const rootProperties = [
 	},
 	{
 		name: "onValueChange",
-		type: "(value: PhoneField.Value, details: { reason }) => void",
+		type: "(value: PhoneField.Value, details: { reason, extension? }) => void",
 		defaultValue: "-",
 		description:
-			'Fires when the country or number changes. reason is "input", "paste", "country", "undo", or "redo".',
+			'Fires when the country or number changes. reason is "input", "paste", "country", "undo", or "redo". extension is set when the pasted text had one.',
+	},
+	{
+		name: "onReject",
+		type: "(details: { reason, source, number }) => void",
+		defaultValue: "-",
+		description:
+			'Fires when typed or pasted text is not applied because the number would be too long. source is "input" or "paste".',
 	},
 	{
 		name: "defaultCountry",
@@ -98,6 +109,13 @@ export const rootProperties = [
 		defaultValue: "-",
 		description:
 			"Serializes { countryIso2, nationalNumber } into one FormData entry.",
+	},
+	{
+		name: "formValue",
+		type: '"json" | "e164"',
+		defaultValue: '"json"',
+		description:
+			'What the FormData entry contains. "e164" submits plain text such as +12015550123, or the number as typed so far.',
 	},
 	{
 		name: "form",
@@ -151,6 +169,13 @@ export const rootProperties = [
 		defaultValue: "true",
 		description:
 			"Marks the field invalid once touched when the number is incomplete, or required and empty. Set to false when a form library owns validation, so only invalid applies.",
+	},
+	{
+		name: "validationMessage",
+		type: "string | (state: PhoneField.State) => string",
+		defaultValue: "-",
+		description:
+			"Turns on native validation for incomplete and invalid numbers: the browser blocks the submission and shows this message.",
 	},
 	{
 		name: "onFocus",
@@ -394,7 +419,7 @@ export const countryProperties = [
 		type: "Combobox.Root.Props",
 		defaultValue: "-",
 		description:
-			"Other Combobox.Root props. Value, items, and filtering are owned by Root.",
+			"Other Combobox.Root props. Root owns the value and items. Results are ranked unless you pass filter or limit.",
 	},
 ] satisfies readonly ApiProperty<
 	keyof PhoneField.CountryProps | "...comboboxProps"
@@ -445,7 +470,7 @@ export const countryParts = [
 		wraps: "Combobox.Input",
 		slot: "phone-field-country-search",
 		defaults:
-			'placeholder and aria-label: labels.search or "Search country". Matches name, ISO2, and dial code.',
+			'placeholder and aria-label: labels.search or "Search country". Matches name, ISO2, dial code, and common names such as UK.',
 	},
 	{
 		name: "CountryEmpty",
@@ -552,10 +577,17 @@ export const hookProperties = [
 	},
 	{
 		name: "setNumber",
-		type: "(number: string) => void",
+		type: "(number: string) => boolean",
 		defaultValue: "-",
 		description:
-			"Replaces the number as if typed. A + prefix selects the detected country.",
+			"Replaces the number as if typed. A + prefix selects the detected country. Returns false when the number is too long.",
+	},
+	{
+		name: "setValue",
+		type: "(value: PhoneField.InputValue) => boolean",
+		defaultValue: "-",
+		description:
+			"Replaces the country and number in one change. Returns false, changing nothing, when the country is unavailable or the number is too long.",
 	},
 	{
 		name: "focusInput",
@@ -567,6 +599,17 @@ export const hookProperties = [
 ] satisfies readonly ApiProperty<keyof UsePhoneFieldReturnValue>[];
 export type HookDocumentationIsComplete = Assert<
 	Equal<(typeof hookProperties)[number]["name"], keyof UsePhoneFieldReturnValue>
+>;
+
+/** Members of usePhoneFieldCountry(), a subset of usePhoneField(). */
+export const countryHookKeys = [
+	"country",
+	"countries",
+	"setCountry",
+	"focusInput",
+] as const satisfies readonly (keyof UsePhoneFieldCountryReturnValue)[];
+export type CountryHookDocumentationIsComplete = Assert<
+	Equal<(typeof countryHookKeys)[number], keyof UsePhoneFieldCountryReturnValue>
 >;
 
 type UtilityExport = keyof typeof import("phonefield/utils");
@@ -590,11 +633,19 @@ export const utilityProperties = [
 	},
 	{
 		key: "buildValue",
-		name: "buildValue(country, number, format)",
-		type: "(Country, string, boolean) => Value",
+		name: "buildValue(country, number, options?)",
+		type: "(CountryCode | Country, string, { format?: boolean }?) => Value",
+		defaultValue: "{ format: true }",
+		description:
+			"Build a canonical Value from a country and a national number. Throws for an unknown country.",
+	},
+	{
+		key: "fromE164",
+		name: "fromE164(e164, options?)",
+		type: "(string | null | undefined, { country?: CountryCode }?) => Value | undefined",
 		defaultValue: "-",
 		description:
-			"Build a canonical Value from country metadata and a national number.",
+			"Build a Value from a stored E.164 number, e.g. for defaultValue. undefined when it is empty or not international.",
 	},
 	{
 		key: "fromFormData",
@@ -602,7 +653,7 @@ export const utilityProperties = [
 		type: "(FormData, string) => Value | null",
 		defaultValue: "-",
 		description:
-			"Validate submitted source fields and rebuild a canonical Value.",
+			"Validate a submitted entry, in either formValue format, and rebuild a canonical Value.",
 	},
 	{
 		key: "toFormValue",

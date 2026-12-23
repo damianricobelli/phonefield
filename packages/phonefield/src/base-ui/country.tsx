@@ -1,3 +1,5 @@
+"use client";
+
 import { Combobox } from "@base-ui/react/combobox";
 import React from "react";
 import { withRef } from "../core/compat.js";
@@ -14,9 +16,10 @@ import {
 	getCountryValueText,
 	hasExplicitLabel,
 	useCountryLabels,
+	useCountrySearch,
 } from "../core/country.js";
 import { defaultCountrySearchText } from "../utils.js";
-import type { PhoneField } from "./component.js";
+import type * as PhoneField from "./types.js";
 
 function toIso2(country: PhoneField.Country) {
 	return country.iso2;
@@ -56,13 +59,14 @@ function CountryComponent({
 	labels,
 	focusInputOnSelect = true,
 	onOpenChange,
+	onInputValueChange,
 	...props
 }: PhoneField.CountryProps) {
 	const {
 		selectedCountry,
 		availableCountries,
 		groups,
-		locale,
+		locale: fieldLocale,
 		disabled,
 		readOnly,
 		setCountry,
@@ -75,11 +79,27 @@ function CountryComponent({
 		return focusInput();
 	}, [focusInput]);
 
+	// Rank the matches unless the consumer filters or limits the list; then
+	// Base UI filters it in its own order.
+	const [typedQuery, setTypedQuery] = React.useState(
+		String(props.defaultInputValue ?? ""),
+	);
+	const results = useCountrySearch(
+		props.inputValue === undefined ? typedQuery : String(props.inputValue),
+	);
+	const ranksResults = props.filter === undefined && props.limit === undefined;
+	const rankedResults = groups ? results : results && (results[0]?.items ?? []);
+
 	return (
 		<Combobox.Root
 			autoHighlight
-			locale={locale}
+			locale={fieldLocale}
 			{...props}
+			onInputValueChange={(inputValue, eventDetails) => {
+				onInputValueChange?.(inputValue, eventDetails);
+				if (!eventDetails.isCanceled) setTypedQuery(inputValue);
+			}}
+			filteredItems={(ranksResults && rankedResults) || undefined}
 			onOpenChange={(open, eventDetails) => {
 				// Picking a country closes with "item-press", by pointer or Enter.
 				if (open) focusInputOnCloseRef.current = false;
@@ -114,6 +134,8 @@ function CountryComponent({
  * picker; compose the `Country*` parts to customize any piece of it.
  */
 export const Country = React.memo(CountryComponent);
+/** Country descriptor: iso2, name, dialCode, flag. */
+export type Country = PhoneField.Country;
 
 /** Button that opens the picker. Defaults to the selected flag, dial code, and an icon. */
 export const CountryTrigger = withRef(function CountryTrigger({
