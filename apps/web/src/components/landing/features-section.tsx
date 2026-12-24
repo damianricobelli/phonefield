@@ -2,6 +2,7 @@ import { ClipboardPaste, Globe2, Ruler, Undo2 } from "lucide-react";
 import { PhoneField, usePhoneField } from "phonefield";
 import { getCountries, getExampleNumber } from "phonefield/utils";
 import * as React from "react";
+import { HighlightedCode } from "@/components/doc-block";
 import {
 	FieldReporter,
 	type FieldSnapshot,
@@ -270,7 +271,7 @@ function CountrySelect() {
 		>
 			<SelectTrigger
 				aria-label={`Country: ${country.name}`}
-				className="h-full shrink-0 rounded-none border-0 border-input border-r bg-transparent px-3 focus-visible:ring-0 focus-visible:bg-accent"
+				className="shrink-0 rounded-none border-0 border-input border-r bg-transparent px-3 focus-visible:ring-0 focus-visible:bg-accent data-[size=default]:h-full"
 			>
 				<SelectValue />
 			</SelectTrigger>
@@ -294,16 +295,26 @@ function CountrySelect() {
 }
 
 const CUSTOM_PICKER_SNIPPET = `import { usePhoneField } from "phonefield";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 
 function CountrySelect() {
   const { country, countries, setCountry } = usePhoneField();
   return (
     <Select value={country.iso2} onValueChange={setCountry}>
-      <SelectTrigger><SelectValue /></SelectTrigger>
+      <SelectTrigger>
+        <SelectValue />
+      </SelectTrigger>
       <SelectContent>
         {countries.map((c) => (
-          <SelectItem key={c.iso2} value={c.iso2}>{c.flag} {c.name}</SelectItem>
+          <SelectItem key={c.iso2} value={c.iso2}>
+            {c.flag} {c.name}
+          </SelectItem>
         ))}
       </SelectContent>
     </Select>
@@ -334,9 +345,11 @@ function CustomPickerDemo() {
 						className="h-full min-w-0 flex-1 bg-transparent px-3 text-base tabular-nums outline-none md:text-sm"
 					/>
 				</PhoneField.Root>
-				<pre className="code-scrollbar overflow-x-auto rounded-xl bg-slate-950 p-4 font-mono text-[11.5px] leading-5 text-slate-300">
-					<code>{CUSTOM_PICKER_SNIPPET}</code>
-				</pre>
+				<HighlightedCode
+					code={CUSTOM_PICKER_SNIPPET}
+					lineNumbers={false}
+					className="max-h-none rounded-xl text-[11.5px] leading-5 sm:text-[11.5px]"
+				/>
 			</div>
 		</FeatureCard>
 	);
