@@ -1,4 +1,4 @@
-import { MenuIcon } from "lucide-react";
+import { FileTextIcon, MenuIcon } from "lucide-react";
 import * as React from "react";
 import { Button } from "@/components/ui/button";
 import {
@@ -149,11 +149,14 @@ export function DocumentationShell({
 	children,
 	header,
 	headingLevel = 1,
+	markdownHref,
 	mobileNavigation,
 	navigation,
 }: {
 	children: React.ReactNode;
 	header: DocumentationHeader;
+	/** Text version of the content, for pasting into an LLM. */
+	markdownHref: string;
 	headingLevel?: 1 | 2;
 	mobileNavigation: MobileNavigationCopy;
 	navigation: readonly DocumentationNavGroup[];
@@ -180,6 +183,13 @@ export function DocumentationShell({
 					<p className="mt-3 text-base leading-7 text-slate-600">
 						{header.description}
 					</p>
+					<a
+						href={markdownHref}
+						className="ui-pressable mt-4 inline-flex items-center gap-1.5 rounded-md text-sm font-medium text-sky-700 underline-offset-4 hover:underline focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-sky-600"
+					>
+						<FileTextIcon className="size-4" aria-hidden="true" />
+						View as Markdown
+					</a>
 				</header>
 
 				<div className="mt-10">

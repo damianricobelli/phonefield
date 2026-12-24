@@ -1,3 +1,5 @@
+import { version } from "phonefield/package.json";
+
 export const SITE_URL = "https://phonefield.vercel.app";
 export const SITE_NAME = "PhoneField";
 export const REPOSITORY_URL = "https://github.com/damianricobelli/phonefield";
@@ -8,6 +10,12 @@ export const OG_IMAGE = {
 	height: 630,
 	alt: "PhoneField v2: the composable React phone input for your design system",
 } as const;
+
+/** Pages with a Markdown version, served by src/server.ts. */
+export const MARKDOWN_PAGES: Readonly<Record<string, string | undefined>> = {
+	"/": "/index.md",
+	"/recipes": "/recipes.md",
+};
 
 export function absoluteUrl(path = "/") {
 	return new URL(path, SITE_URL).toString();
@@ -28,6 +36,7 @@ type PageSeo = {
  */
 export function pageSeo({ title, description, path }: PageSeo) {
 	const url = absoluteUrl(path);
+	const markdownPath = MARKDOWN_PAGES[path];
 	return {
 		meta: [
 			{ title },
@@ -40,7 +49,12 @@ export function pageSeo({ title, description, path }: PageSeo) {
 			{ name: "twitter:description", content: description },
 			{ name: "twitter:url", content: url },
 		],
-		links: [{ rel: "canonical", href: url }],
+		links: [
+			{ rel: "canonical", href: url },
+			...(markdownPath
+				? [{ rel: "alternate", type: "text/markdown", href: markdownPath }]
+				: []),
+		],
 	};
 }
 
@@ -77,6 +91,7 @@ export const siteLinks = [
 	{ rel: "icon", href: "/logo192.png", type: "image/png", sizes: "192x192" },
 	{ rel: "apple-touch-icon", href: "/apple-touch-icon.png" },
 	{ rel: "manifest", href: "/manifest.json" },
+	{ rel: "describedby", type: "text/plain", href: "/llms.txt" },
 ];
 
 /** Structured data for the home page. */
@@ -103,7 +118,7 @@ export const softwareJsonLd = {
 			programmingLanguage: ["TypeScript", "React"],
 			runtimePlatform: ["React 18", "React 19"],
 			license: "https://opensource.org/licenses/MIT",
-			version: "2.0.0",
+			version,
 			image: OG_IMAGE.url,
 			author: {
 				"@type": "Person",

@@ -17,6 +17,7 @@ describe("seo", () => {
 
 		expect(links).toEqual([
 			{ rel: "canonical", href: "https://phonefield.vercel.app/recipes" },
+			{ rel: "alternate", type: "text/markdown", href: "/recipes.md" },
 		]);
 		expect(byKey["og:url"]).toBe("https://phonefield.vercel.app/recipes");
 		expect(byKey["og:title"]).toBe(byKey.title);

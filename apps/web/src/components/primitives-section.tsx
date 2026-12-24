@@ -95,7 +95,7 @@ export function PrimitivesSection() {
 							</div>
 							<div className="min-w-0 border-t border-slate-200 bg-slate-950">
 								<div className="flex h-11 items-center justify-between border-b border-white/10 px-4">
-									<span className="font-mono text-[11px] font-medium text-slate-500">
+									<span className="font-mono text-[11px] font-medium text-slate-400">
 										TSX · {entry}
 									</span>
 									<CopyButton

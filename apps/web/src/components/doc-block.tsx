@@ -126,7 +126,7 @@ export function HighlightedCode({
 						}
 					>
 						{lineNumbers && (
-							<span className="mr-1 select-none text-right text-[11px] text-slate-600">
+							<span className="mr-1 select-none text-right text-[11px] text-slate-400">
 								{lineIndex + 1}
 							</span>
 						)}
@@ -168,7 +168,7 @@ export function DocBlock({
 
 			<div className="border-t border-slate-200 bg-slate-950">
 				<div className="flex h-11 items-center justify-between border-b border-white/10 px-4">
-					<span className="font-mono text-[11px] font-medium text-slate-500">
+					<span className="font-mono text-[11px] font-medium text-slate-400">
 						{language} · {code.replace(/\n$/, "").split("\n").length} lines
 					</span>
 					<CopyButton

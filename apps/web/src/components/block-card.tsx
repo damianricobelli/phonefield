@@ -26,8 +26,6 @@ export function BlockCard({
 	);
 	const [sourceError, setSourceError] = React.useState(false);
 	const [isLoadingSource, setIsLoadingSource] = React.useState(false);
-	const previewId = React.useId();
-	const codeId = React.useId();
 	const displayedSource = sourceError
 		? "// Source could not be loaded."
 		: (source ?? "// Loading source…");
@@ -93,7 +91,6 @@ export function BlockCard({
 
 					<TabsContent
 						value="preview"
-						id={previewId}
 						className="flex min-h-56 flex-1 items-center justify-center bg-slate-50 p-4 sm:p-5"
 						style={{
 							backgroundImage:
@@ -105,11 +102,10 @@ export function BlockCard({
 					</TabsContent>
 					<TabsContent
 						value="code"
-						id={codeId}
 						className="flex min-h-56 flex-1 flex-col bg-slate-950"
 					>
 						<div className="flex h-11 items-center justify-between border-b border-white/10 px-4">
-							<span className="font-mono text-[11px] text-slate-500">
+							<span className="font-mono text-[11px] text-slate-400">
 								component.tsx
 							</span>
 							<CopyButton

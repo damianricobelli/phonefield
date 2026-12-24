@@ -44,6 +44,7 @@ function RecipesPage() {
 	return (
 		<SitePage>
 			<DocumentationShell
+				markdownHref="/recipes.md"
 				header={{
 					eyebrow: "Copy-paste",
 					title: "Recipes",

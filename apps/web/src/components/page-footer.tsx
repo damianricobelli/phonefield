@@ -8,6 +8,7 @@ const links: readonly {
 	{ label: "Try it", href: "/#playground" },
 	{ label: "Recipes", href: "/recipes" },
 	{ label: "Docs", href: "/#documentation" },
+	{ label: "llms.txt", href: "/llms.txt" },
 	{
 		label: "GitHub",
 		href: "https://github.com/damianricobelli/phonefield",
