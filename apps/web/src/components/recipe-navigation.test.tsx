@@ -72,6 +72,7 @@ describe("recipes page", () => {
 		window.history.replaceState(null, "", "/#getting-started");
 		render(
 			<DocumentationShell
+				markdownHref="/index.md"
 				header={{
 					eyebrow: "Reference",
 					title: "Documentation",

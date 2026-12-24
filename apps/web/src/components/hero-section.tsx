@@ -173,7 +173,7 @@ function HeroDemo() {
 
 			<div className="border-t border-slate-800 bg-slate-950 px-5 py-4 sm:px-6">
 				<div className="mb-2 flex items-center justify-between">
-					<span className="font-mono text-[11px] text-slate-500">
+					<span className="font-mono text-[11px] text-slate-400">
 						onValueChange(value)
 					</span>
 					<span

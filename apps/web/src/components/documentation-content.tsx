@@ -9,6 +9,7 @@ export function DocumentationContent({
 	return (
 		<DocumentationShell
 			headingLevel={headingLevel}
+			markdownHref="/index.md"
 			header={{
 				eyebrow: "Reference",
 				title: "Documentation",

@@ -93,8 +93,8 @@ export function StateAttributes({
 							on
 								? onClass
 								: tone === "dark"
-									? "text-slate-500 opacity-70 ring-white/10"
-									: "text-slate-400 ring-slate-200",
+									? "text-slate-400 ring-white/10"
+									: "text-slate-500 ring-slate-200",
 						)}
 					>
 						data-{key}
@@ -134,16 +134,16 @@ export function ValuePreview({
 			)}
 		>
 			<code>
-				<span className="text-slate-500">{"{"}</span>
+				<span className="text-slate-400">{"{"}</span>
 				{entries.map(([key, entry]) => (
 					<span key={key} className="block pl-4">
 						<span className="text-slate-400">{key}</span>
-						<span className="text-slate-500">: </span>
+						<span className="text-slate-400">: </span>
 						<JsonValue value={entry} />
-						<span className="text-slate-500">,</span>
+						<span className="text-slate-400">,</span>
 					</span>
 				))}
-				<span className="text-slate-500">{"}"}</span>
+				<span className="text-slate-400">{"}"}</span>
 			</code>
 		</pre>
 	);

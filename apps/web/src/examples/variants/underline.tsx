@@ -8,7 +8,7 @@ export function UnderlinePhoneField() {
 		>
 			<PhoneField.Country>
 				<PhoneField.CountryTrigger className="flex flex-col items-start text-left outline-none">
-					<span className="text-[10px] font-semibold tracking-widest text-zinc-400 uppercase group-data-focused/phone:text-indigo-600">
+					<span className="text-[10px] font-semibold tracking-widest text-zinc-500 uppercase group-data-focused/phone:text-indigo-600">
 						Code
 					</span>
 					<PhoneField.CountryValue>
@@ -37,7 +37,7 @@ export function UnderlinePhoneField() {
 				</PhoneField.CountryPortal>
 			</PhoneField.Country>
 			<div className="flex min-w-0 flex-1 flex-col">
-				<PhoneField.Label className="text-[10px] font-semibold tracking-widest text-zinc-400 uppercase group-data-focused/phone:text-indigo-600">
+				<PhoneField.Label className="text-[10px] font-semibold tracking-widest text-zinc-500 uppercase group-data-focused/phone:text-indigo-600">
 					Phone
 				</PhoneField.Label>
 				<PhoneField.Input className="min-w-0 bg-transparent font-mono text-lg outline-none" />
