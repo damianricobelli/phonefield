@@ -122,7 +122,9 @@ export function HighlightedCode({
 					<span
 						key={lineIndex}
 						className={
-							lineNumbers ? "grid grid-cols-[1.5rem_1fr] gap-3" : "block"
+							lineNumbers
+								? "grid grid-cols-[1.5rem_1fr] gap-3"
+								: "block min-h-lh"
 						}
 					>
 						{lineNumbers && (
